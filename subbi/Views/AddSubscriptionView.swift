@@ -1,6 +1,7 @@
 import SwiftUI
 
 /// Formularz subskrypcji: dodawanie nowej albo – gdy podano `editing` – edycja istniejącej.
+/// Edycja obejmuje tylko nazwę, cenę, okres i kategorię; nowa cena lub okres obowiązują od najbliższej płatności.
 struct AddSubscriptionView: View {
     var store: SubscriptionStore
     private let editing: Subscription?
@@ -16,8 +17,6 @@ struct AddSubscriptionView: View {
     /// Godzina płatności (liczy się tylko godzina i minuta, data jest pomijana).
     @State private var paymentTime = AppCal.cal.date(bySettingHour: NotificationManager.dueHour,
                                                      minute: 0, second: 0, of: .now) ?? .now
-    /// Moment dezaktywacji – używany tylko przy edycji nieaktywnej subskrypcji.
-    @State private var deactivatedAt = Date.now
     @State private var showDeleteDialog = false
 
     init(store: SubscriptionStore, editing: Subscription? = nil) {
@@ -28,9 +27,6 @@ struct AddSubscriptionView: View {
         _priceText = State(initialValue: Self.priceText(editing.price))
         _period = State(initialValue: editing.period)
         _category = State(initialValue: editing.category)
-        _firstPayment = State(initialValue: editing.firstPayment)
-        _paymentTime = State(initialValue: editing.firstPayment)
-        _deactivatedAt = State(initialValue: editing.deactivatedAt ?? .now)
     }
 
     private var isInactive: Bool { editing?.isActive == false }
@@ -61,20 +57,24 @@ struct AddSubscriptionView: View {
                         of: cal.startOfDay(for: firstPayment)) ?? firstPayment
     }
 
+    /// Nowa subskrypcja z danych formularza (tylko przy dodawaniu).
     private var draft: Subscription {
-        // Przy edycji ikona podąża za nazwą z katalogu, a dla innych nazw zostaje dotychczasowa.
-        let match = editing == nil ? (selected?.name == name ? selected : nil) : Service.matching(name)
+        let match = selected?.name == name ? selected : nil
         return Subscription(
-            id: editing?.id ?? UUID(),
             name: name.trimmingCharacters(in: .whitespaces),
             price: parsedPrice ?? 0,
             period: period,
             firstPayment: firstPaymentDateTime,
             category: category,
-            symbol: match?.symbol ?? editing?.symbol ?? "creditcard.fill",
-            colorHex: match?.colorHex ?? editing?.colorHex ?? 0x5E6AD2,
-            deactivatedAt: isInactive ? min(deactivatedAt, .now) : nil // nigdy w przyszłości
+            symbol: match?.symbol ?? "creditcard.fill",
+            colorHex: match?.colorHex ?? 0x5E6AD2
         )
+    }
+
+    /// Czy edycja zmienia cenę lub okres (to trafia do historii od najbliższej płatności).
+    private var planChanged: Bool {
+        guard let editing else { return false }
+        return parsedPrice != editing.price || period != editing.period
     }
 
     var body: some View {
@@ -87,8 +87,11 @@ struct AddSubscriptionView: View {
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(Theme.muted)
                         servicesRow
-                    } else {
-                        ServiceIcon(symbol: draft.iconSymbol, color: draft.color, size: 72)
+                    } else if let editing {
+                        // Ikona podąża za nazwą z katalogu, a dla innych nazw zostaje dotychczasowa.
+                        let match = Service.matching(name)
+                        ServiceIcon(symbol: match?.symbol ?? editing.symbol,
+                                    color: match?.color ?? editing.color, size: 72)
                             .frame(maxWidth: .infinity)
                     }
                     formCard
@@ -182,6 +185,9 @@ struct AddSubscriptionView: View {
                 Text(store.currency).font(.caption).foregroundStyle(Theme.muted)
             }
             .padding(.vertical, 12)
+            // Nieaktywna nie ma kolejnych płatności – cenę i okres zmienia się po ponownej aktywacji.
+            .disabled(isInactive)
+            .opacity(isInactive ? 0.5 : 1)
             // Komunikat tuż pod ceną, żeby był widoczny bez przewijania formularza.
             if priceTooHigh {
                 Text("Maksymalna cena subskrypcji to \(store.money(Subscription.maxPrice)).")
@@ -202,6 +208,8 @@ struct AddSubscriptionView: View {
                 .frame(width: 160)
             }
             .padding(.vertical, 8)
+            .disabled(isInactive)
+            .opacity(isInactive ? 0.5 : 1)
             Divider().overlay(Color.white.opacity(0.1))
 
             HStack {
@@ -213,59 +221,41 @@ struct AddSubscriptionView: View {
                 .pickerStyle(.menu)
             }
             .padding(.vertical, 4)
-            Divider().overlay(Color.white.opacity(0.1))
 
-            HStack {
-                Text("Data pierwszej płatności")
-                Spacer()
-                Text(firstPayment.formatted(.dateTime.month(.abbreviated).day().year().locale(AppCal.locale)))
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Theme.accent)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(Theme.accent.opacity(0.15), in: Capsule())
-            }
-            .padding(.top, 12)
-
-            DatePicker("Data", selection: $firstPayment, displayedComponents: .date)
-                .datePickerStyle(.wheel)
-                .labelsHidden()
-                .environment(\.locale, AppCal.locale)
-                .frame(maxWidth: .infinity)
-            Divider().overlay(Color.white.opacity(0.1))
-
-            HStack {
-                Text("Godzina płatności")
-                Spacer()
-                DatePicker("Godzina", selection: $paymentTime, displayedComponents: .hourAndMinute)
-                    .labelsHidden()
-                    .environment(\.locale, AppCal.locale)
-            }
-            .padding(.vertical, 8)
-
-            if isInactive { deactivationRows }
+            // Data i godzina tylko przy dodawaniu – w edycji historia płatności się nie zmienia.
+            if editing == nil { paymentDateRows }
         }
         .padding(.horizontal, 16)
         .background(Theme.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     @ViewBuilder
-    private var deactivationRows: some View {
+    private var paymentDateRows: some View {
         Divider().overlay(Color.white.opacity(0.1))
+
         HStack {
-            Text("Data dezaktywacji")
+            Text("Data pierwszej płatności")
             Spacer()
-            DatePicker("Data dezaktywacji", selection: $deactivatedAt, in: ...Date.now, displayedComponents: .date)
-                .labelsHidden()
-                .environment(\.locale, AppCal.locale)
+            Text(firstPayment.formatted(.dateTime.month(.abbreviated).day().year().locale(AppCal.locale)))
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Theme.accent)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(Theme.accent.opacity(0.15), in: Capsule())
         }
-        .padding(.vertical, 8)
+        .padding(.top, 12)
+
+        DatePicker("Data", selection: $firstPayment, displayedComponents: .date)
+            .datePickerStyle(.wheel)
+            .labelsHidden()
+            .environment(\.locale, AppCal.locale)
+            .frame(maxWidth: .infinity)
         Divider().overlay(Color.white.opacity(0.1))
+
         HStack {
-            Text("Godzina dezaktywacji")
+            Text("Godzina płatności")
             Spacer()
-            DatePicker("Godzina dezaktywacji", selection: $deactivatedAt, in: ...Date.now,
-                       displayedComponents: .hourAndMinute)
+            DatePicker("Godzina", selection: $paymentTime, displayedComponents: .hourAndMinute)
                 .labelsHidden()
                 .environment(\.locale, AppCal.locale)
         }
@@ -274,7 +264,17 @@ struct AddSubscriptionView: View {
 
     @ViewBuilder
     private var infoText: some View {
-        if canSave, let next = draft.nextPayment() {
+        if let editing {
+            if isInactive {
+                Text("Cenę i okres zmienisz po ponownej aktywacji subskrypcji (przytrzymaj ją na liście).")
+                    .font(.caption)
+                    .foregroundStyle(Theme.muted)
+            } else if canSave, planChanged, let from = editing.planChangeDate() {
+                Text("Zmiana obowiązuje od najbliższej płatności: \(from.formatted(.dateTime.month(.abbreviated).day().year().hour().minute().locale(AppCal.locale))). Wcześniejsze płatności zostają po starej cenie.")
+                    .font(.caption)
+                    .foregroundStyle(Theme.muted)
+            }
+        } else if canSave, let next = draft.nextPayment() {
             let unit = period == .month ? String(localized: "miesiąc", bundle: .appLanguage) : String(localized: "rok", bundle: .appLanguage)
             Text("Odnowi się co \(unit) od daty pierwszej płatności. Twoja następna płatność: \(next.formatted(.dateTime.month(.abbreviated).day().year().hour().minute().locale(AppCal.locale))).")
                 .font(.caption)
@@ -322,7 +322,12 @@ struct AddSubscriptionView: View {
 
     private func save() {
         guard canSave else { return }
-        if editing == nil { store.add(draft) } else { store.update(draft) }
+        if let editing {
+            store.update(editing.id, name: name.trimmingCharacters(in: .whitespaces),
+                         price: parsedPrice ?? 0, period: period, category: category)
+        } else {
+            store.add(draft)
+        }
         dismiss()
     }
 }

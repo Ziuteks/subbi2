@@ -83,6 +83,26 @@
         }
       }
     },
+    "Aktywuj" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activate"
+          }
+        }
+      }
+    },
+    "Aktywuj „%@”" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activate “%@”"
+          }
+        }
+      }
+    },
     "Anuluj" : {
       "localizations" : {
         "en" : {
@@ -233,6 +253,16 @@
         }
       }
     },
+    "Cenę i okres zmienisz po ponownej aktywacji subskrypcji (przytrzymaj ją na liście)." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can change the price and billing period after reactivating the subscription (hold it in the list)."
+          }
+        }
+      }
+    },
     "Czy na pewno chcesz się wylogować?" : {
       "localizations" : {
         "en" : {
@@ -269,16 +299,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Date"
-          }
-        }
-      }
-    },
-    "Data dezaktywacji" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Deactivation date"
           }
         }
       }
@@ -413,16 +433,6 @@
         }
       }
     },
-    "Godzina dezaktywacji" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Deactivation time"
-          }
-        }
-      }
-    },
     "Godzina płatności" : {
       "localizations" : {
         "en" : {
@@ -505,6 +515,18 @@
         }
       }
     },
+    "Historia płatności może mieć najwyżej 1000 wpisów." : {
+      "comment" : "Komunikat z subbi-backend",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The payment history can have at most 1000 entries."
+          }
+        }
+      }
+    },
     "Imię i nazwisko" : {
       "localizations" : {
         "en" : {
@@ -577,12 +599,12 @@
         }
       }
     },
-    "Kolejne płatności nie będą naliczane, a dotychczasowe zostaną na wykresie. Dezaktywowanej subskrypcji nie można ponownie aktywować." : {
+    "Kolejne płatności nie będą naliczane, a dotychczasowe zostaną na wykresie. Subskrypcję możesz później aktywować ponownie, przytrzymując ją na liście." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Future payments will not be charged, and past ones will stay on the chart. A deactivated subscription cannot be activated again."
+            "value" : "Future payments won't be charged, and past ones stay on the chart. You can reactivate the subscription later by holding it in the list."
           }
         }
       }
@@ -793,14 +815,26 @@
         }
       }
     },
-    "Nieprawidłowa data dezaktywacji." : {
+    "Nieprawidłowa data rozpoczęcia płatności." : {
       "comment" : "Komunikat z subbi-backend",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Invalid deactivation date."
+            "value" : "Invalid payment start date."
+          }
+        }
+      }
+    },
+    "Nieprawidłowa data zakończenia płatności." : {
+      "comment" : "Komunikat z subbi-backend",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Invalid payment end date."
           }
         }
       }
@@ -893,6 +927,16 @@
         }
       }
     },
+    "Od wybranej daty: %@ %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "From the selected date: %1$@ %2$@."
+          }
+        }
+      }
+    },
     "Odnowi się co %@ od daty pierwszej płatności. Twoja następna płatność: %@." : {
       "localizations" : {
         "en" : {
@@ -909,6 +953,30 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Period"
+          }
+        }
+      }
+    },
+    "Okres płatności nie może kończyć się przed rozpoczęciem." : {
+      "comment" : "Komunikat z subbi-backend",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A payment period can't end before it starts."
+          }
+        }
+      }
+    },
+    "Okresy płatności nie mogą na siebie nachodzić." : {
+      "comment" : "Komunikat z subbi-backend",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Payment periods can't overlap."
           }
         }
       }
@@ -943,6 +1011,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Enter your password."
+          }
+        }
+      }
+    },
+    "Podaj historię płatności subskrypcji." : {
+      "comment" : "Komunikat z subbi-backend",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Provide the subscription's payment history."
           }
         }
       }
@@ -1215,6 +1295,18 @@
         }
       }
     },
+    "Tylko ostatni okres płatności może nie mieć daty zakończenia." : {
+      "comment" : "Komunikat z subbi-backend",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only the last payment period may have no end date."
+          }
+        }
+      }
+    },
     "Ustawienia" : {
       "localizations" : {
         "en" : {
@@ -1355,6 +1447,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Request too large."
+          }
+        }
+      }
+    },
+    "Zmiana obowiązuje od najbliższej płatności: %@. Wcześniejsze płatności zostają po starej cenie." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The change applies from the next payment: %@. Earlier payments keep the old price."
           }
         }
       }

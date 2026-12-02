@@ -125,21 +125,35 @@ final class SubscriptionStore {
         SoundManager.success(enabled: soundsEnabled)
     }
 
-    /// Zapisuje zmiany w istniejącej subskrypcji (rozpoznawanej po `id`).
-    func update(_ sub: Subscription) {
-        guard let i = subscriptions.firstIndex(where: { $0.id == sub.id }) else { return }
-        var sub = sub
-        // Edycja może przesunąć datę dezaktywacji, ale nie zmienia stanu: aktywna zostaje aktywna, nieaktywna – nieaktywna.
-        sub.deactivatedAt = subscriptions[i].deactivatedAt.map { sub.deactivatedAt ?? $0 }
+    /// Zapisuje edycję subskrypcji o danym `id`. Nazwa i kategoria zmieniają się także wstecz,
+    /// a cena i okres – dopiero od najbliższej płatności (wcześniejsze zostają w historii po starej cenie).
+    func update(_ id: UUID, name: String, price: Double, period: BillingPeriod, category: SubCategory) {
+        guard let i = subscriptions.firstIndex(where: { $0.id == id }) else { return }
+        var sub = subscriptions[i]
+        sub.name = name
+        sub.category = category
+        // Ikona podąża za nazwą z katalogu, a dla innych nazw zostaje dotychczasowa.
+        if let match = Service.matching(name) {
+            sub.symbol = match.symbol
+            sub.colorHex = match.colorHex
+        }
+        sub.changePlan(price: price, period: period)
         // Bez zmian – nie ma czego wysyłać na serwer.
         if subscriptions[i] != sub { subscriptions[i] = sub }
         SoundManager.success(enabled: soundsEnabled)
     }
 
-    /// Dezaktywuje subskrypcję (nieodwracalnie): płatności od tej chwili znikają, wcześniejsze zostają.
+    /// Dezaktywuje subskrypcję od teraz: kolejne płatności znikają, wcześniejsze zostają w historii.
     func deactivate(_ sub: Subscription) {
-        guard let i = subscriptions.firstIndex(where: { $0.id == sub.id }), subscriptions[i].isActive else { return }
-        subscriptions[i].deactivatedAt = .now
+        guard let i = subscriptions.firstIndex(where: { $0.id == sub.id }) else { return }
+        subscriptions[i].deactivate()
+    }
+
+    /// Aktywuje nieaktywną subskrypcję ponownie – nowy okres zaczyna się płatnością w `firstPayment`.
+    func reactivate(_ sub: Subscription, firstPayment: Date) {
+        guard let i = subscriptions.firstIndex(where: { $0.id == sub.id }), !subscriptions[i].isActive else { return }
+        subscriptions[i].reactivate(firstPayment: firstPayment)
+        SoundManager.success(enabled: soundsEnabled)
     }
 
     func delete(_ sub: Subscription) {
@@ -176,11 +190,12 @@ final class SubscriptionStore {
 
     var nextPayment: (sub: Subscription, date: Date)? { upcoming.first }
 
-    func payments(inMonthOf month: Date) -> [(sub: Subscription, date: Date)] {
+    /// Płatności w danym miesiącu z ceną obowiązującą w dniu płatności (z historii).
+    func payments(inMonthOf month: Date) -> [(sub: Subscription, date: Date, price: Double)] {
         guard let interval = AppCal.cal.dateInterval(of: .month, for: month) else { return [] }
         return subscriptions
-            .flatMap { s in s.occurrences(from: interval.start, to: interval.end).map { (s, $0) } }
-            .sorted { $0.1 < $1.1 }
+            .flatMap { s in s.charges(from: interval.start, to: interval.end).map { (sub: s, date: $0.date, price: $0.price) } }
+            .sorted { $0.date < $1.date }
     }
 
     /// Sumy płatności z ostatnich `count` miesięcy (łącznie z bieżącym).
@@ -189,7 +204,7 @@ final class SubscriptionStore {
         let thisMonth = cal.dateInterval(of: .month, for: .now)?.start ?? .now
         return (0..<count).reversed().compactMap { offset in
             guard let m = cal.date(byAdding: .month, value: -offset, to: thisMonth) else { return nil }
-            let sum = payments(inMonthOf: m).reduce(0) { $0 + $1.sub.price }
+            let sum = payments(inMonthOf: m).reduce(0) { $0 + $1.price }
             return MonthTotal(date: m, amount: sum)
         }
     }

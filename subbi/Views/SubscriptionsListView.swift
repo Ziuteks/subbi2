@@ -10,6 +10,8 @@ struct SubscriptionsListView: View {
     /// Zostaje ustawiona po zamknięciu okienka, żeby nazwa w tytule nie znikła w trakcie jego chowania.
     @State private var deactivating: Subscription?
     @State private var showDeactivate = false
+    /// Nieaktywna subskrypcja, którą aktywujemy ponownie (okienko z datą pierwszej płatności).
+    @State private var activating: Subscription?
     /// Wiersz przyciemniony w trakcie naciskania.
     @State private var pressedID: UUID?
 
@@ -62,14 +64,22 @@ struct SubscriptionsListView: View {
             if !store.inactiveSubscriptions.isEmpty {
                 Section {
                     ForEach(store.inactiveSubscriptions) { sub in
-                        Button { editing = sub } label: {
-                            row(sub, inactiveText(sub))
-                                .grayscale(1)
-                                .opacity(0.5)
-                        }
-                        .buttonStyle(.plain)
-                        .listRowBackground(Theme.card)
-                        .swipeActions { deleteAction(sub) }
+                        // Jak wyżej: dotknięcie – edycja, przytrzymanie – ponowna aktywacja.
+                        row(sub, inactiveText(sub))
+                            .grayscale(1)
+                            .opacity(pressedID == sub.id ? 0.3 : 0.5)
+                            .onTapGesture { editing = sub }
+                            .onLongPressGesture(minimumDuration: 0.5) {
+                                activating = sub
+                            } onPressingChanged: { pressing in
+                                pressedID = pressing ? sub.id : nil
+                            }
+                            .accessibilityElement(children: .combine)
+                            .accessibilityAddTraits(.isButton)
+                            .accessibilityAction { editing = sub }
+                            .accessibilityAction(named: Text("Aktywuj")) { activating = sub }
+                            .listRowBackground(Theme.card)
+                            .swipeActions { deleteAction(sub) }
                     }
                 } header: {
                     HStack {
@@ -97,7 +107,12 @@ struct SubscriptionsListView: View {
             }
             Button("Anuluj", role: .cancel) {}
         } message: { _ in
-            Text("Kolejne płatności nie będą naliczane, a dotychczasowe zostaną na wykresie. Dezaktywowanej subskrypcji nie można ponownie aktywować.")
+            Text("Kolejne płatności nie będą naliczane, a dotychczasowe zostaną na wykresie. Subskrypcję możesz później aktywować ponownie, przytrzymując ją na liście.")
+        }
+        .sheet(item: $activating) { sub in
+            ActivationSheet(store: store, sub: sub)
+                .presentationDetents([.medium])
+                .presentationDragIndicator(.visible)
         }
     }
 
@@ -184,5 +199,84 @@ struct SubscriptionsListView: View {
         }
         .padding(.vertical, 4)
         .contentShape(Rectangle()) // cały wiersz reaguje na dotknięcie, także puste miejsce
+    }
+}
+
+/// Okienko ponownej aktywacji: wybór daty i godziny pierwszej płatności nowego okresu.
+/// Cena i okres są takie jak przed dezaktywacją (można je potem zmienić w edycji).
+private struct ActivationSheet: View {
+    var store: SubscriptionStore
+    let sub: Subscription
+    @Environment(\.dismiss) private var dismiss
+    @State private var firstPayment: Date
+
+    init(store: SubscriptionStore, sub: Subscription) {
+        self.store = store
+        self.sub = sub
+        _firstPayment = State(initialValue: max(.now, sub.deactivatedAt ?? .now))
+    }
+
+    /// Najwcześniejsza możliwa data – moment dezaktywacji (okresy w historii nie mogą na siebie nachodzić).
+    private var earliest: Date { sub.deactivatedAt ?? .now }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 16) {
+                ServiceIcon(symbol: sub.iconSymbol, color: sub.color, size: 56)
+
+                VStack(spacing: 0) {
+                    HStack {
+                        Text("Data pierwszej płatności")
+                        Spacer()
+                        DatePicker("Data pierwszej płatności", selection: $firstPayment, in: earliest...,
+                                   displayedComponents: .date)
+                            .labelsHidden()
+                            .environment(\.locale, AppCal.locale)
+                    }
+                    .padding(.vertical, 8)
+                    Divider().overlay(Color.white.opacity(0.1))
+                    HStack {
+                        Text("Godzina płatności")
+                        Spacer()
+                        DatePicker("Godzina płatności", selection: $firstPayment, in: earliest...,
+                                   displayedComponents: .hourAndMinute)
+                            .labelsHidden()
+                            .environment(\.locale, AppCal.locale)
+                    }
+                    .padding(.vertical, 8)
+                }
+                .padding(.horizontal, 16)
+                .background(Theme.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+
+                Text("Od wybranej daty: \(store.money(sub.price)) \(sub.period.adverb).")
+                    .font(.caption)
+                    .foregroundStyle(Theme.muted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                Button {
+                    withAnimation { store.reactivate(sub, firstPayment: firstPayment) }
+                    dismiss()
+                } label: {
+                    Label("Aktywuj", systemImage: "arrow.clockwise")
+                        .font(.headline)
+                        .foregroundStyle(.black)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 16)
+                        .background(Theme.accent, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                }
+                .buttonStyle(DimmingButtonStyle())
+
+                Spacer(minLength: 0)
+            }
+            .padding(16)
+            .screenBackground()
+            .navigationTitle(Text("Aktywuj „\(sub.name)”"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Anuluj") { dismiss() }
+                }
+            }
+        }
     }
 }

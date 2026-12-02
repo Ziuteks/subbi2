@@ -14,7 +14,7 @@ struct CalendarView: View {
             : ["PN", "WT", "ŚR", "CZ", "PT", "SB", "ND"]
     }
 
-    private var payments: [(sub: Subscription, date: Date)] { store.payments(inMonthOf: month) }
+    private var payments: [(sub: Subscription, date: Date, price: Double)] { store.payments(inMonthOf: month) }
 
     private var paymentDays: Set<Int> {
         Set(payments.map { AppCal.cal.component(.day, from: $0.date) })
@@ -108,7 +108,7 @@ struct CalendarView: View {
                             Text(item.date.formatted(.dateTime.day(.twoDigits).month(.twoDigits).year().locale(AppCal.locale)))
                                 .font(.footnote)
                                 .foregroundStyle(Theme.muted)
-                            Text(store.money(item.sub.price))
+                            Text(store.money(item.price))
                                 .font(.footnote.weight(.semibold))
                         }
                         .padding(.vertical, 10)

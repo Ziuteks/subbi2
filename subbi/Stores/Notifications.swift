@@ -36,7 +36,7 @@ enum NotificationManager {
         let when = whenText(hoursBefore: hours)
 
         for sub in subs {
-            for date in sub.occurrences(from: start, to: end).prefix(3) {
+            for (date, price) in sub.charges(from: start, to: end).prefix(3) {
                 // `date` zawiera godzinę płatności – odejmujemy od niej dokładnie tyle godzin, ile ustawiono.
                 let fire = date.addingTimeInterval(-Double(hours) * 3600)
                 guard fire > .now else { continue }
@@ -46,7 +46,7 @@ enum NotificationManager {
 
                 let content = UNMutableNotificationContent()
                 content.title = String(localized: "Zbliża się płatność", bundle: .appLanguage)
-                content.body = String(localized: "\(sub.name): \(money(sub.price)) – \(when)", bundle: .appLanguage)
+                content.body = String(localized: "\(sub.name): \(money(price)) – \(when)", bundle: .appLanguage)
                 content.sound = .default
 
                 let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
