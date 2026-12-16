@@ -11,10 +11,22 @@ struct subbiApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
+        #if DEBUG
+        if let (store, auth) = TestMode.makeStores() {
+            _store = State(initialValue: store)
+            _auth = State(initialValue: auth)
+            _showSplash = State(initialValue: false)
+            Self.configureAppearance()
+            return
+        }
+        #endif
         let store = SubscriptionStore()
         _store = State(initialValue: store)
         _auth = State(initialValue: AuthStore(store: store))
+        Self.configureAppearance()
+    }
 
+    private static func configureAppearance() {
         let appearance = UITabBarAppearance()
         appearance.configureWithOpaqueBackground()
         appearance.backgroundColor = UIColor(Theme.card)
@@ -72,3 +84,36 @@ struct subbiApp: App {
     }
 }
 //
+
+#if DEBUG
+/// Tryb testów (tylko Debug). Dane trafiają do osobnego zestawu `UserDefaults`, czyszczonego przy starcie,
+/// a token nie jest zapisywany w Keychainie – testy na telefonie nie ruszają danych ani sesji użytkownika.
+/// - `-uiTesting`: dane przykładowe i sesja lokalna bez serwera (testy UI),
+/// - `-e2eServer <adres>`: pusty start na ekranie logowania, prawdziwy backend pod podanym adresem (testy E2E),
+/// - aplikacja-gospodarz testów jednostkowych/integracyjnych: jak `-uiTesting`.
+enum TestMode {
+    static let suiteName = "com.kamil-kajta.subbi.tests"
+
+    static func makeStores() -> (SubscriptionStore, AuthStore)? {
+        let info = ProcessInfo.processInfo
+        let args = info.arguments
+        let e2eServer = args.firstIndex(of: "-e2eServer").flatMap { args.indices.contains($0 + 1) ? args[$0 + 1] : nil }
+        let isUITest = args.contains("-uiTesting")
+        let isTestHost = info.environment["XCTestConfigurationFilePath"] != nil
+        guard e2eServer != nil || isUITest || isTestHost else { return nil }
+
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defaults.removePersistentDomain(forName: suiteName)
+        defaults.set("pl", forKey: "language")
+        defaults.set(false, forKey: "remindersEnabled")
+        defaults.set(false, forKey: "soundsEnabled")
+        let store = SubscriptionStore(defaults: defaults)
+
+        if let e2eServer {
+            return (store, AuthStore(store: store, defaults: defaults, serverURL: e2eServer, usesKeychain: false))
+        }
+        let user = AuthUser(id: "ui-test", email: "test@example.com", name: "Tester")
+        return (store, AuthStore(offlineUser: user, store: store, defaults: defaults))
+    }
+}
+#endif

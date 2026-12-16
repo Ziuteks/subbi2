@@ -45,6 +45,7 @@ struct SubscriptionsListView: View {
                         .accessibilityAddTraits(.isButton)
                         .accessibilityAction { editing = item.sub }
                         .accessibilityAction(named: Text("Dezaktywuj")) { askToDeactivate(item.sub) }
+                        .accessibilityIdentifier("row.\(item.sub.name)")
                         .listRowBackground(Theme.card)
                         .swipeActions { deleteAction(item.sub) }
                 }
@@ -78,6 +79,7 @@ struct SubscriptionsListView: View {
                             .accessibilityAddTraits(.isButton)
                             .accessibilityAction { editing = sub }
                             .accessibilityAction(named: Text("Aktywuj")) { activating = sub }
+                            .accessibilityIdentifier("row.\(sub.name)")
                             .listRowBackground(Theme.card)
                             .swipeActions { deleteAction(sub) }
                     }
@@ -265,6 +267,7 @@ private struct ActivationSheet: View {
                         .background(Theme.accent, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
                 .buttonStyle(DimmingButtonStyle())
+                .accessibilityIdentifier("activate")
 
                 Spacer(minLength: 0)
             }

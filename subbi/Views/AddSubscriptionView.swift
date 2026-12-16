@@ -107,6 +107,7 @@ struct AddSubscriptionView: View {
                                         in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     }
                     .disabled(!canSave)
+                    .accessibilityIdentifier("form.save")
                     if let editing { deleteButton(editing) }
                 }
                 .padding(16)
@@ -170,6 +171,7 @@ struct AddSubscriptionView: View {
             HStack {
                 Text("Nazwa")
                 TextField("np. Netflix", text: $name)
+                    .accessibilityIdentifier("form.name")
                     .multilineTextAlignment(.trailing)
                     .foregroundStyle(Theme.muted)
             }
@@ -179,6 +181,7 @@ struct AddSubscriptionView: View {
             HStack {
                 Text("Cena")
                 TextField("0,00", text: $priceText)
+                    .accessibilityIdentifier("form.price")
                     .keyboardType(.decimalPad)
                     .multilineTextAlignment(.trailing)
                     .foregroundStyle(priceTooHigh ? Theme.alert : Theme.muted)
@@ -294,6 +297,7 @@ struct AddSubscriptionView: View {
                 .background(Theme.alert, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .buttonStyle(DimmingButtonStyle(isHeld: showDeleteDialog))
+        .accessibilityIdentifier("form.delete")
         .confirmationDialog("Czy na pewno chcesz usunąć tę subskrypcję?",
                             isPresented: $showDeleteDialog, titleVisibility: .visible) {
             Button("Usuń", role: .destructive) {

@@ -90,6 +90,7 @@ struct LoginView: View {
                                 in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
                 .disabled(!valid || isLoading)
+                .accessibilityIdentifier("login.submit")
             }
             .padding(24)
             .animation(.default, value: mode)
@@ -121,6 +122,7 @@ struct LoginView: View {
             }
         }
         .focused($focus, equals: id)
+        .accessibilityIdentifier("login.\(id)")
         .submitLabel(.next)
         .padding(14)
         .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))

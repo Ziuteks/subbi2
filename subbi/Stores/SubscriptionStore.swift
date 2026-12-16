@@ -8,6 +8,9 @@ import Observation
 final class SubscriptionStore {
     @ObservationIgnored
     private let storageKey = "subscriptions.v1"
+    /// Miejsce zapisu listy i ustawień – w testach osobny zestaw, żeby nie ruszać danych użytkownika.
+    @ObservationIgnored
+    private let defaults: UserDefaults
 
     var subscriptions: [Subscription] {
         didSet {
@@ -21,33 +24,34 @@ final class SubscriptionStore {
     @ObservationIgnored var onSubscriptionsChange: (() -> Void)?
     @ObservationIgnored private var isReplacing = false
     var currency: String {
-        didSet { UserDefaults.standard.set(currency, forKey: "currency"); refreshReminders() }
+        didSet { defaults.set(currency, forKey: "currency"); refreshReminders() }
     }
     var remindersEnabled: Bool {
         didSet {
-            UserDefaults.standard.set(remindersEnabled, forKey: "remindersEnabled")
+            defaults.set(remindersEnabled, forKey: "remindersEnabled")
             if remindersEnabled { NotificationManager.requestAuthorization() }
             refreshReminders()
         }
     }
     /// Ile godzin przed płatnością ma przyjść powiadomienie.
     var reminderHours: Int {
-        didSet { UserDefaults.standard.set(reminderHours, forKey: "reminderHours"); refreshReminders() }
+        didSet { defaults.set(reminderHours, forKey: "reminderHours"); refreshReminders() }
     }
     var soundsEnabled: Bool {
-        didSet { UserDefaults.standard.set(soundsEnabled, forKey: "soundsEnabled") }
+        didSet { defaults.set(soundsEnabled, forKey: "soundsEnabled") }
     }
     /// Język interfejsu – zmiana od razu przełącza tłumaczenia i formaty dat/kwot.
     var language: AppLanguage {
         didSet {
-            UserDefaults.standard.set(language.rawValue, forKey: "language")
+            defaults.set(language.rawValue, forKey: "language")
             AppLanguage.activate(language)
             refreshReminders() // treść powiadomień w nowym języku
         }
     }
 
-    init() {
-        let d = UserDefaults.standard
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        let d = defaults
         // Język najpierw – od niego zależą tłumaczenia i AppCal.
         let lang = AppLanguage.saved(in: d)
         AppLanguage.activate(lang)
@@ -107,7 +111,7 @@ final class SubscriptionStore {
 
     private func persist() {
         if let data = try? JSONEncoder().encode(subscriptions) {
-            UserDefaults.standard.set(data, forKey: storageKey)
+            defaults.set(data, forKey: storageKey)
         }
     }
 

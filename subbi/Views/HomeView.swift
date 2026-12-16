@@ -73,6 +73,7 @@ struct HomeView: View {
             .cardStyle()
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("home.subscriptions")
     }
 
     private var addButton: some View {
@@ -85,6 +86,7 @@ struct HomeView: View {
                 .background(Theme.accent, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
         .buttonStyle(DimmingButtonStyle())
+        .accessibilityIdentifier("home.add")
     }
 }
 

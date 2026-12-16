@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-**subbi** is a SwiftUI iOS app for tracking subscriptions (costs, upcoming payments, calendar, stats, payment reminders). Single target and scheme `subbi`, bundle ID `com.kamil-kajta.subbi`, deployment target iOS 27.0, dark mode only. There are no package dependencies and no test target.
+**subbi** is a SwiftUI iOS app for tracking subscriptions (costs, upcoming payments, calendar, stats, payment reminders). Single target and scheme `subbi`, bundle ID `com.kamil-kajta.subbi`, deployment target iOS 27.0, dark mode only. There are no package dependencies. Tests live in `subbiTests` (integration + performance, Swift Testing/XCTest) and `subbiUITests` (UI, E2E, launch time; XCTest), run by the shared `subbi` scheme. The latest report is `RAPORT_TESTOW.md`.
 
 Accounts and subscription sync are handled by the backend in the sibling repo **`../subbi-backend`** (NestJS + Prisma + SQLite, with Swagger docs at `/docs`; see its README for the API). Run it with `npm run dev` there.
 
@@ -33,6 +33,19 @@ Extra Info.plist keys (local-network permission text, the ATS `NSAllowsLocalNetw
 
 The project uses Xcode's file-system-synchronized groups, so new `.swift` files under `subbi/` get picked up automatically. Don't edit `project.pbxproj` to add files.
 
+## Tests
+
+```sh
+# On the connected iPhone (keep it unlocked). Backend-dependent tests (real-backend integration, E2E) are skipped without the two variables.
+TEST_RUNNER_SUBBI_E2E_SERVER=http://<mac-ip>:3000 TEST_RUNNER_SUBBI_E2E_RUN=<run> \
+xcodebuild test -project subbi.xcodeproj -scheme subbi -destination 'id=<UDID>' -allowProvisioningUpdates -parallel-testing-enabled NO
+```
+
+- **`TestMode`** (`subbiApp.swift`, Debug only) keeps tests away from the user's data: a separate `UserDefaults` suite wiped on launch, no Keychain. `-uiTesting` (and the unit-test host) gives sample data and an offline session (`AuthStore(offlineUser:)`); `-e2eServer <url>` starts on the login screen against that backend.
+- Stores take injectable `UserDefaults`; `AuthStore` also takes `serverURL` and `usesKeychain`.
+- E2E tests log in to pre-created empty accounts `e2e-<run>-<test name lowercased>@subbi.test` / `haslo-e2e-123` (create them with `POST /auth/register`). Registration can't be automated: `.newPassword` fields drop characters typed by XCUITest.
+- UI tests use accessibility identifiers (`home.*`, `form.*`, `row.<name>`, `activate`, `login.<field>`, `settings.logout*`); keep them when changing views. Test folders are synchronized groups.
+
 ## Architecture
 
 - **Default MainActor isolation** (`SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`): everything is main-actor unless marked `nonisolated` (as `SubscriptionStore.format` is, so it can be captured in the notification closure).
@@ -40,15 +53,22 @@ The project uses Xcode's file-system-synchronized groups, so new `.swift` files 
   - Persistence goes to `UserDefaults`: subscriptions are stored as JSON under `subscriptions.v1`, and each setting has its own key. Every property persists in its own `didSet`.
   - Any change to subscriptions, currency, or reminder settings calls `refreshReminders()`. That runs `NotificationManager.reschedule`, which **removes all pending notifications** and schedules up to 3 upcoming payments per subscription over the next 120 days, firing exactly `reminderHours` × 3600 s before the payment moment (the time of day stored in `firstPayment`). Trigger components are in UTC, so DST and time-zone changes do not shift them. `dueHour` (9) is only the default time in the add form and sample data.
   - `init` migrates the old `reminderDays` setting to `reminderHours`. On first launch with no saved data it seeds `sampleData()`.
-  - Deactivation (long press in `SubscriptionsListView`, irreversible) sets `Subscription.deactivatedAt`. The edit form can move that date (never into the future), and `store.update` never changes whether a subscription is active. `occurrences` stops there, so earlier payments stay in the calendar and bar chart. Use `activeSubscriptions` for totals and counts.
+  - **Payment history**: a `Subscription` has no single price. It holds `payments: [Payment]`, its billing history, which mirrors the backend `payments` table.
+    - Each entry means payments of `price` every `period` from `startDate` up to `endDate`. The list is never empty, entries don't overlap, and only the last one may be open (`endDate == nil`, meaning active).
+    - `price`, `period` and `deactivatedAt` are computed from the last entry.
+    - Change the history only through the `Subscription` mutators: `changePlan` (a new price or period starts at the next payment after now, and earlier payments keep the old price), `deactivate` (sets `endDate = now` and drops entries that haven't started) and `reactivate(firstPayment:)` (appends a new entry).
+    - The store wraps them in `update(_:name:price:period:category:)`, `deactivate` and `reactivate`. Name and category edits apply retroactively.
+    - In `SubscriptionsListView`, a long press on an active row asks to deactivate it immediately. A long press on an inactive row opens `ActivationSheet`, which asks for the first payment date of the new entry.
+    - Use `charges(from:to:)`, which pairs each date with the price valid at that time, for anything that sums money over time (calendar, bar chart, reminders). Use `activeSubscriptions` and the current `price` for totals and counts.
+    - `Subscription`'s Codable still decodes the old single-period format (`price`/`period`/`firstPayment`/`deactivatedAt`) from local storage.
   - Derived data (totals, `upcoming`, `payments(inMonthOf:)`, `monthTotals`) is computed on the fly. Nothing is cached.
 - **`AuthStore`** (`Stores/AuthStore.swift`) owns the session and the sync. `subbiApp` shows `LoginView` until `auth.isLoggedIn`. The token is kept in the Keychain (`Keychain.swift`); the user profile and server URL are in `UserDefaults`.
   - Every user change to `store.subscriptions` calls `store.onSubscriptionsChange`. That marks the list dirty (persisted as `sync.dirty`) and, after a debounce, PUTs the **whole list**.
   - Writing data that came from the server must go through `store.replaceSubscriptions(_:)`, which doesn't trigger a push.
   - On login or registration, a non-empty server list replaces the local one; an empty server list is filled with the local one. `refresh()` runs whenever the scene becomes active: it pushes dirty changes first, then pulls the server list.
   - Any 401 ends the session. Logout clears the subscriptions from the device.
-- **`APIClient`** (`Stores/APIClient.swift`) is a stateless URLSession wrapper. JSON dates are ISO 8601. The server's Polish `{ "error" }` messages come through as `APIError.localizedDescription`, so they can be shown to the user directly. The `Subscription` Codable shape is the API contract: change it together with `subbi-backend/src/schemas.ts`.
-- **Date logic** (`Models/Models.swift`): always use `AppCal.cal` (Gregorian, Monday first, `pl_PL`) and `AppCal.locale`, never `Calendar.current`. Payment dates are generated by `Subscription.occurrences(from:to:)`, which adds whole months or years to `firstPayment`. Money formatting goes through `store.money(_:)`.
+- **`APIClient`** (`Stores/APIClient.swift`) is a stateless URLSession wrapper. JSON dates are ISO 8601. The server's Polish `{ "error" }` messages come through as `APIError.localizedDescription`, so they can be shown to the user directly. The `Subscription` Codable shape is the API contract: change it together with `subbi-backend/src/subscriptions/subscription.dto.ts`.
+- **Date logic** (`Models/Models.swift`): always use `AppCal.cal` (Gregorian, Monday first, `pl_PL`) and `AppCal.locale`, never `Calendar.current`. Payment dates are generated by `Payment.dates(from:to:)`, which adds whole months or years to the entry's `startDate`; `Subscription.charges(from:to:)` combines all entries. Money formatting goes through `store.money(_:)`.
 - **`Service.catalog`** is the hard-coded list of preset services (name, icon, brand color, category, default price) used by the add form and the sample data.
   - An icon written as `brand:<name>` is a logo tile from `Assets.xcassets/Brands`. The tiles are generated by `tools/brand-icons` (sources and licenses are in its README).
   - Views pass `sub.iconSymbol` (not `sub.symbol`) to `ServiceIcon`. `iconSymbol` resolves the logo by service name, so older synced subscriptions that still store SF Symbols show logos too.
@@ -59,6 +79,6 @@ The project uses Xcode's file-system-synchronized groups, so new `.swift` files 
   - The audio session (`.playback` + `.mixWithOthers`) is activated off the main thread with `@concurrent`. Under approachable concurrency, a plain `nonisolated async` function would still run on the main actor.
   - In Debug, splash diagnostics are printed with a `[Splash]` prefix.
   - The video is generated by `tools/splash` (see its README for the color-matching note).
-- **Navigation** (`Views/ContentView.swift`): a `TabView` with four tabs (home, calendar, stats, settings). The green "Dodaj subskrypcję" button on `HomeView` opens `AddSubscriptionView` as a sheet. Tapping a subscription in `SubscriptionsListView` or a payment in `CalendarView` opens the same view with `editing:` set (service picker hidden, delete button shown, saves through `store.update`).
+- **Navigation** (`Views/ContentView.swift`): a `TabView` with four tabs (home, calendar, stats, settings). The green "Dodaj subskrypcję" button on `HomeView` opens `AddSubscriptionView` as a sheet. Tapping a subscription in `SubscriptionsListView` or a payment in `CalendarView` opens the same view with `editing:` set. In edit mode it shows only name, price, period and category (no service picker and no dates), plus a delete button. Price and period are disabled for inactive subscriptions. It saves through `store.update`.
 - **Styling** (`Views/Theme.swift`): use the `Theme` colors, `.cardStyle()`, `.screenBackground()`, `ServiceIcon`, and `Color(hex:)`. Global UIKit tab bar and nav bar appearance is set in `subbiApp.init`. Charts use Swift Charts.
 - **Feedback**: `SoundManager` plays system sounds and haptics, gated by `store.soundsEnabled`.

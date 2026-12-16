@@ -28,10 +28,10 @@ final class AuthStore {
         didSet { saveUser() }
     }
     private(set) var token: String? {
-        didSet { Keychain.set(token, for: tokenKey) }
+        didSet { if usesKeychain { Keychain.set(token, for: tokenKey) } }
     }
-    /// Adres serwera – zawsze z konfiguracji buildu (zob. `defaultServerURL`).
-    let serverURL = AuthStore.defaultServerURL
+    /// Adres serwera – z konfiguracji buildu (zob. `defaultServerURL`); inny tylko w testach.
+    let serverURL: String
     private(set) var syncState: SyncState = .idle
     /// Komunikat dla ekranu logowania (np. po wygaśnięciu sesji).
     var notice: String?
@@ -39,25 +39,49 @@ final class AuthStore {
     var isLoggedIn: Bool { token != nil }
 
     @ObservationIgnored private let store: SubscriptionStore
+    @ObservationIgnored private let defaults: UserDefaults
+    /// Czy token jest trzymany w Keychainie (w testach nie – żeby nie nadpisać sesji użytkownika).
+    @ObservationIgnored private let usesKeychain: Bool
+    /// Sesja testowa bez serwera – nic nie jest wysyłane ani pobierane.
+    @ObservationIgnored private let isOffline: Bool
     @ObservationIgnored private let tokenKey = "auth.token"
     @ObservationIgnored private var debounceTask: Task<Void, Never>?
     @ObservationIgnored private var isPushing = false
     @ObservationIgnored private var isRefreshing = false
     /// Czy lokalne zmiany czekają na wysłanie (przetrwa restart aplikacji).
     @ObservationIgnored private var dirty: Bool {
-        didSet { UserDefaults.standard.set(dirty, forKey: "sync.dirty") }
+        didSet { defaults.set(dirty, forKey: "sync.dirty") }
     }
 
-    init(store: SubscriptionStore) {
+    init(store: SubscriptionStore,
+         defaults: UserDefaults = .standard,
+         serverURL: String = AuthStore.defaultServerURL,
+         usesKeychain: Bool = true) {
         self.store = store
-        let d = UserDefaults.standard
+        self.defaults = defaults
+        self.serverURL = serverURL
+        self.usesKeychain = usesKeychain
+        isOffline = false
+        let d = defaults
         d.removeObject(forKey: "serverURL") // dawny ręcznie wpisany adres – teraz adres pochodzi tylko z buildu
         dirty = d.bool(forKey: "sync.dirty")
-        token = Keychain.get(tokenKey)
+        token = usesKeychain ? Keychain.get(tokenKey) : nil
         if let data = d.data(forKey: "auth.user") {
             user = try? JSONDecoder().decode(AuthUser.self, from: data)
         }
         store.onSubscriptionsChange = { [weak self] in self?.schedulePush() }
+    }
+
+    /// Sesja testowa bez serwera (testy UI): zalogowany użytkownik, bez synchronizacji i Keychaina.
+    init(offlineUser user: AuthUser, store: SubscriptionStore, defaults: UserDefaults) {
+        self.store = store
+        self.defaults = defaults
+        serverURL = ""
+        usesKeychain = false
+        isOffline = true
+        dirty = false
+        token = "offline"
+        self.user = user
     }
 
     private var api: APIClient { APIClient(baseURL: serverURL, token: token) }
@@ -131,7 +155,7 @@ final class AuthStore {
     // MARK: - Synchronizacja
 
     private func schedulePush() {
-        guard isLoggedIn else { return }
+        guard isLoggedIn, !isOffline else { return }
         dirty = true
         debounceTask?.cancel()
         debounceTask = Task { [weak self] in
@@ -143,7 +167,7 @@ final class AuthStore {
 
     /// Wysyła listę, dopóki są niezsynchronizowane zmiany (zmiany w trakcie wysyłki trafią w kolejnej rundzie).
     func pushIfNeeded() async {
-        guard isLoggedIn, dirty, !isPushing else { return }
+        guard isLoggedIn, !isOffline, dirty, !isPushing else { return }
         isPushing = true
         defer { isPushing = false }
         syncState = .syncing
@@ -162,7 +186,7 @@ final class AuthStore {
 
     /// Wywoływane przy starcie i powrocie do aplikacji.
     func refresh() async {
-        guard isLoggedIn, !isRefreshing else { return }
+        guard isLoggedIn, !isOffline, !isRefreshing else { return }
         isRefreshing = true
         defer { isRefreshing = false }
 
@@ -200,7 +224,7 @@ final class AuthStore {
     }
 
     private func saveUser() {
-        let d = UserDefaults.standard
+        let d = defaults
         if let user, let data = try? JSONEncoder().encode(user) {
             d.set(data, forKey: "auth.user")
         } else {

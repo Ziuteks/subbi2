@@ -99,6 +99,7 @@ struct SettingsView: View {
                     }
                     // Przyciemnienie jak w „Dodaj subskrypcję”; przycisk zostaje przyciemniony, dopóki okienko jest otwarte.
                     .buttonStyle(DimmingButtonStyle(isHeld: showLogoutDialog))
+                    .accessibilityIdentifier("settings.logout")
                     // Okienko podpięte do samego przycisku, żeby wyświetlało się przy nim (a nie u góry ekranu).
                     // Własny popover, bo systemowy confirmationDialog nie pozwala pewnie ustawić koloru przycisków.
                     .popover(isPresented: $showLogoutDialog) {
@@ -141,6 +142,7 @@ struct SettingsView: View {
             }
             .buttonStyle(.plain)
             .padding(.top, 4)
+            .accessibilityIdentifier("settings.logoutConfirm")
 
             Button {
                 showLogoutDialog = false
