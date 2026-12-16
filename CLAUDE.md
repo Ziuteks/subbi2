@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-**subbi** is a SwiftUI iOS app for tracking subscriptions (costs, upcoming payments, calendar, stats, payment reminders). Single target and scheme `subbi`, bundle ID `com.kamil-kajta.subbi`, deployment target iOS 27.0, dark mode only. There are no package dependencies. Tests live in `subbiTests` (integration + performance, Swift Testing/XCTest) and `subbiUITests` (UI, E2E, launch time; XCTest), run by the shared `subbi` scheme. The latest report is `RAPORT_TESTOW.md`.
+**subbi** is a SwiftUI iOS app for tracking subscriptions (costs, upcoming payments, calendar, stats, payment reminders). Single target and scheme `subbi`, bundle ID `com.kamil-kajta.subbi`, deployment target iOS 27.0, dark mode only. There are no package dependencies. Tests live in `subbiTests` (unit tests of the payment model + performance, Swift Testing/XCTest) and `subbiUITests` (UI, E2E, launch time; XCTest), run by the shared `subbi` scheme. The latest report is `RAPORT_TESTOW.md`.
 
 Accounts and subscription sync are handled by the backend in the sibling repo **`../subbi-backend`** (NestJS + Prisma + SQLite, with Swagger docs at `/docs`; see its README for the API). Run it with `npm run dev` there.
 
@@ -36,7 +36,7 @@ The project uses Xcode's file-system-synchronized groups, so new `.swift` files 
 ## Tests
 
 ```sh
-# On the connected iPhone (keep it unlocked). Backend-dependent tests (real-backend integration, E2E) are skipped without the two variables.
+# On the connected iPhone (keep it unlocked). E2E tests need the backend and are skipped without the two variables.
 TEST_RUNNER_SUBBI_E2E_SERVER=http://<mac-ip>:3000 TEST_RUNNER_SUBBI_E2E_RUN=<run> \
 xcodebuild test -project subbi.xcodeproj -scheme subbi -destination 'id=<UDID>' -allowProvisioningUpdates -parallel-testing-enabled NO
 ```

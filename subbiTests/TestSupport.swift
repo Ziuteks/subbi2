@@ -22,21 +22,3 @@ func freshDefaults(reminders: Bool = false) -> UserDefaults {
     d.set(false, forKey: "soundsEnabled")
     return d
 }
-
-/// Adres lokalnego backendu dla testów z prawdziwym serwerem
-/// (`TEST_RUNNER_SUBBI_E2E_SERVER=http://…:3000` przy `xcodebuild test`).
-var e2eServer: String? {
-    ProcessInfo.processInfo.environment["SUBBI_E2E_SERVER"].flatMap { $0.isEmpty ? nil : $0 }
-}
-
-/// Czeka (bez blokowania wątku głównego), aż warunek będzie spełniony.
-@discardableResult
-func waitUntil(timeout: Duration = .seconds(5), _ condition: () -> Bool) async -> Bool {
-    let clock = ContinuousClock()
-    let deadline = clock.now + timeout
-    while !condition() {
-        if clock.now > deadline { return false }
-        try? await Task.sleep(for: .milliseconds(50))
-    }
-    return true
-}
