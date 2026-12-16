@@ -1,36 +1,50 @@
 import XCTest
 
 /// Testy E2E: cała aplikacja na telefonie + prawdziwy backend (subbi-backend uruchomiony na Macu).
-/// Adres serwera: `TEST_RUNNER_SUBBI_E2E_SERVER=http://<mac>:3000 xcodebuild test …`; bez niego testy są pomijane.
 ///
-/// Aplikacja startuje z `-e2eServer <adres>` (zob. `TestMode`): osobny magazyn danych z przykładowymi
-/// subskrypcjami, ekran logowania, token poza Keychainem.
+/// Adres serwera pochodzi ze zmiennej `SUBBI_E2E_SERVER` ustawionej we wspólnym schemacie `subbi`
+/// (Edit Scheme → Test → Arguments). Przed pierwszym testem serwer jest „budzony” (`GET /health`, do 90 s –
+/// darmowy hosting usypia go po bezczynności). Gdy nie odpowiada, testy są pomijane z komunikatem.
 ///
-/// Każdy test loguje się na własne, puste konto `e2e-<przebieg>-<test>@subbi.test` (hasło `haslo-e2e-123`),
-/// założone przed testami przez API (`TEST_RUNNER_SUBBI_E2E_RUN=<przebieg>`). Rejestracji nie da się
-/// przejść automatem: pola z `.textContentType(.newPassword)` gubią znaki wpisywane przez XCUITest
-/// (automatyczne silne hasło iOS), a schowek nie jest dostępny dla procesu testów.
-/// Przy pierwszym logowaniu na puste konto aplikacja wysyła na serwer listę z telefonu – tak samo jak po rejestracji.
-/// Zapis na serwerze sprawdzamy, wylogowując się (to czyści telefon) i logując ponownie – wtedy lista
-/// pochodzi wyłącznie z backendu.
+/// Aplikacja startuje z `-e2eServer <adres> -e2eAccount <e-mail> <hasło>` (zob. `TestMode`): osobny magazyn
+/// danych z przykładowymi subskrypcjami, token poza Keychainem, a nowe konto rejestruje sama aplikacja przez
+/// `AuthStore.register` – formularza rejestracji nie da się wypełnić automatem (pola `.newPassword` gubią
+/// znaki wpisywane przez XCUITest). Po rejestracji na puste konto aplikacja wysyła na serwer 6 subskrypcji z telefonu.
+/// Zapis na serwerze sprawdzamy, wylogowując się (to czyści telefon) i logując ponownie przez formularz –
+/// wtedy lista pochodzi wyłącznie z backendu.
 final class EndToEndTests: XCTestCase {
     private var app: XCUIApplication!
     private var email = ""
     private let password = "haslo-e2e-123"
+    /// Czy serwer odpowiedział już w tym przebiegu (budzimy go tylko raz).
+    nonisolated(unsafe) private static var serverAwake = false
 
     override func setUp() async throws {
         continueAfterFailure = false
-        let env = ProcessInfo.processInfo.environment
-        guard let server = env["SUBBI_E2E_SERVER"], !server.isEmpty, let run = env["SUBBI_E2E_RUN"], !run.isEmpty else {
-            throw XCTSkip("brak SUBBI_E2E_SERVER / SUBBI_E2E_RUN – testy E2E pominięte")
+        guard let server = ProcessInfo.processInfo.environment["SUBBI_E2E_SERVER"], !server.isEmpty else {
+            throw XCTSkip("brak SUBBI_E2E_SERVER w schemacie – testy E2E pominięte")
         }
-        // name = "-[subbiUITests.EndToEndTests testE2EAddSubscription]"
-        let test = name.split(separator: " ").last.map { String($0.dropLast()) } ?? "test"
+        try await Self.wakeUp(server)
         await MainActor.run {
-            email = "e2e-\(run)-\(test.lowercased())@subbi.test"
+            email = "e2e-\(UUID().uuidString.prefix(8).lowercased())@subbi.test"
             app = XCUIApplication()
-            app.launchArguments = ["-e2eServer", server]
+            app.launchArguments = ["-e2eServer", server, "-e2eAccount", email, password]
             app.launch()
+        }
+    }
+
+    /// Czeka, aż backend odpowie na `GET /health` (uśpiony serwer na Renderze budzi się do ~1 min).
+    private static func wakeUp(_ server: String) async throws {
+        guard !serverAwake else { return }
+        guard let url = URL(string: server + "/health") else { throw XCTSkip("nieprawidłowy adres serwera: \(server)") }
+        var request = URLRequest(url: url, timeoutInterval: 90)
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        do {
+            let (_, response) = try await URLSession.shared.data(for: request)
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+            serverAwake = true
+        } catch {
+            throw XCTSkip("backend \(server) nie odpowiada (\(error.localizedDescription)) – testy E2E pominięte")
         }
     }
 
@@ -45,11 +59,11 @@ final class EndToEndTests: XCTestCase {
 
     /// Pierwsze logowanie na puste konto – aplikacja wysyła na serwer swoją listę (6 przykładowych).
     /// Systemowe „Zachować hasło?” po zalogowaniu – zasłania aplikację.
-    @MainActor private func dismissSavePasswordIfAsked() {
+    @MainActor private func dismissSavePasswordIfAsked(timeout: TimeInterval = 12) {
         let labels = ["Nie teraz", "Not Now"]
         let owners = [XCUIApplication(bundleIdentifier: "com.apple.springboard"), app!]
         // Okno pojawia się kilka sekund po zalogowaniu.
-        let deadline = Date.now.addingTimeInterval(12)
+        let deadline = Date.now.addingTimeInterval(timeout)
         while Date.now < deadline {
             for owner in owners {
                 let button = owner.buttons.matching(NSPredicate(format: "label IN %@", labels)).firstMatch
@@ -63,17 +77,14 @@ final class EndToEndTests: XCTestCase {
         }
     }
 
-    @MainActor private func register() {
-        let field = app.textFields["login.email"]
-        XCTAssertTrue(field.waitForExistence(timeout: 10), "brak ekranu logowania")
-        field.typeInto(email)
-        let passwordField = app.secureTextFields["login.password"]
-        passwordField.typeSecure(password)
-        // Klawisz Return wysyła formularz (systemowa podpowiedź haseł potrafi zasłonić przycisk).
-        passwordField.typeText("\n")
+    /// Czeka, aż aplikacja zarejestruje konto testowe; bez połączenia z backendem pomija test.
+    @MainActor private func register() throws {
         allowLocalNetworkIfAsked()
-        XCTAssertTrue(app.element("home.add").waitForExistence(timeout: 20), "logowanie nie powiodło się")
-        dismissSavePasswordIfAsked()
+        if app.element("home.add").waitForExistence(timeout: 20) { return }
+        if app.label(containing: "połączyć się z serwerem").exists || app.label(containing: "connect to the server").exists {
+            throw XCTSkip("backend nie odpowiada – uruchom go (npm run dev w subbi-backend) i powtórz testy E2E")
+        }
+        XCTFail("rejestracja konta testowego nie powiodła się")
     }
 
     /// Wylogowanie (wysyła zaległe zmiany i czyści telefon) i ponowne logowanie – lista pochodzi z serwera.
@@ -97,15 +108,20 @@ final class EndToEndTests: XCTestCase {
         // Po zalogowaniu aplikacja wraca na ostatnią zakładkę (Ustawienia).
         XCTAssertTrue(app.element("settings.logout").waitForExistence(timeout: 20), "ponowne logowanie nie powiodło się")
         dismissSavePasswordIfAsked()
-        app.tab(0).tap()
-        XCTAssertTrue(app.element("home.add").waitForExistence(timeout: 5))
+        // Okno „Zachować hasło?” bywa spóźnione i przechwytuje dotknięcie – wtedy zamykamy je i próbujemy znowu.
+        for _ in 0..<3 {
+            app.tab(0).tap()
+            if app.element("home.add").waitForExistence(timeout: 5) { return }
+            dismissSavePasswordIfAsked(timeout: 3)
+        }
+        XCTFail("nie udało się wrócić na ekran główny")
     }
 
     // MARK: - Testy
 
     @MainActor
-    func testE2EFirstLoginUploadsLocalSubscriptions() {
-        register()
+    func testE2ERegisterUploadsLocalSubscriptions() throws {
+        try register()
         relogin()
         app.openSubscriptionsList()
         for name in ["Netflix", "Spotify", "YouTube", "Apple TV+", "iCloud+", "Adobe"] {
@@ -114,8 +130,8 @@ final class EndToEndTests: XCTestCase {
     }
 
     @MainActor
-    func testE2EAddSubscription() {
-        register()
+    func testE2EAddSubscription() throws {
+        try register()
         app.element("home.add").tap()
         app.textFields["form.name"].typeInto("E2E Dodana")
         app.textFields["form.price"].typeInto("15")
@@ -130,8 +146,8 @@ final class EndToEndTests: XCTestCase {
     }
 
     @MainActor
-    func testE2EUpdateSubscription() {
-        register()
+    func testE2EUpdateSubscription() throws {
+        try register()
         app.openSubscriptionsList()
         app.row("Netflix").tap()
         let price = app.textFields["form.price"]
@@ -152,8 +168,8 @@ final class EndToEndTests: XCTestCase {
     }
 
     @MainActor
-    func testE2EDeleteSubscription() {
-        register()
+    func testE2EDeleteSubscription() throws {
+        try register()
         app.openSubscriptionsList()
         app.row("YouTube").tap()
         let delete = app.element("form.delete")
@@ -170,8 +186,8 @@ final class EndToEndTests: XCTestCase {
     }
 
     @MainActor
-    func testE2EDeactivateSubscription() {
-        register()
+    func testE2EDeactivateSubscription() throws {
+        try register()
         app.openSubscriptionsList()
         app.row("Spotify").press(forDuration: 1.0)
         let alert = app.alerts.firstMatch

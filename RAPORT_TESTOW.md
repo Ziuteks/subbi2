@@ -94,19 +94,19 @@ Aplikacja jest sterowana z zewnątrz (XCUITest, target `subbiUITests`). Startuje
 
 ## 3. Testy E2E: cała aplikacja razem z backendem
 
-Każdy test klika po prawdziwej aplikacji na telefonie, która łączy się z lokalnym backendem. Aplikacja startuje z `-e2eServer <adres>`: osobny magazyn danych, ekran logowania, token poza Keychainem. Każdy test używa własnego, pustego konta.
+Każdy test klika po prawdziwej aplikacji na telefonie, która łączy się z lokalnym backendem. Aplikacja startuje z `-e2eServer <adres> -e2eAccount <e-mail> <hasło>`: osobny magazyn danych, token poza Keychainem. Na start sama rejestruje nowe, unikalne konto testowe przez `AuthStore.register`, tę samą funkcję, której używa formularz rejestracji.
 
 Zapis na serwerze test sprawdza zawsze tak samo. Po akcji wylogowuje się, co czyści dane na telefonie, a potem loguje się ponownie, więc widoczna lista pochodzi wyłącznie z backendu. Wyniki dodatkowo sprawdziłem bezpośrednio w bazie `subbi.db` (`EndToEndTests.swift`).
 
 | Test | Wynik | Wniosek |
 |---|---|---|
-| Pierwsze logowanie na puste konto wysyła lokalne subskrypcje | ✅ Zaliczony (49,5 s) | Po zalogowaniu na puste konto 6 subskrypcji z telefonu trafia na serwer i wraca po ponownym zalogowaniu. W bazie jest 6 wierszy. |
+| Rejestracja wysyła lokalne subskrypcje na serwer | ✅ Zaliczony (49,5 s) | Po rejestracji 6 subskrypcji z telefonu trafia na nowe konto i wraca po ponownym zalogowaniu. W bazie jest 6 wierszy. |
 | **Dodanie** subskrypcji | ✅ Zaliczony (48,8 s) | Subskrypcja „E2E Dodana” za 15 zł zapisuje się na serwerze i wraca po ponownym zalogowaniu z poprawną ceną. W bazie jest 7. subskrypcja z jednym okresem po 15 zł. |
 | **Aktualizacja** subskrypcji (nazwa i cena) | ✅ Zaliczony (55,8 s) | Nowa nazwa „Netflix Premium” i cena 30 zł wracają z serwera, a stara nazwa znika. Historia w bazie się zgadza: okres po 22,99 zł zamknięty w dniu najbliższej płatności (23.12) i nowy okres po 30 zł od tego dnia. |
 | **Usunięcie** subskrypcji | ✅ Zaliczony (52,0 s) | Subskrypcja usunięta z formularza edycji, po potwierdzeniu, nie wraca po ponownym zalogowaniu. W bazie zostało 5 subskrypcji, bez YouTube. |
 | Dezaktywacja subskrypcji | ✅ Zaliczony (52,7 s) | Stan nieaktywny jest zapisywany na serwerze (w bazie jest data `end_date`). Po ponownym zalogowaniu subskrypcja jest nieaktywna, a jej cena zablokowana w edycji. |
 
-**Ograniczenie:** rejestracji nie da się przejść przez interfejs automatem, dlatego konta testowe zakładałem wcześniej przez API (`POST /auth/register`). Pola hasła w rejestracji mają `.textContentType(.newPassword)`. iOS włącza dla nich automatyczne silne hasło, a ono gubi znaki wpisywane przez XCUITest (z 8 znaków zostaje 1). W trybie logowania, z typem `.password`, wpisywanie działa poprawnie.
+**Ograniczenie:** formularza rejestracji nie da się wypełnić automatem, dlatego konto testowe rejestruje sama aplikacja w trybie testowym, bez wpisywania danych w formularz. Pola hasła w rejestracji mają `.textContentType(.newPassword)`. iOS włącza dla nich automatyczne silne hasło, a ono gubi znaki wpisywane przez XCUITest (z 8 znaków zostaje 1). W trybie logowania, z typem `.password`, wpisywanie działa poprawnie.
 
 Sprawdziłem to porównaniem: po chwilowej zmianie typu pola na `.password` (cofniętej po próbie) automat wpisywał całe hasło. To ograniczenie automatyzacji, a nie błąd aplikacji, bo człowiek wpisuje hasło normalnie.
 
@@ -168,19 +168,16 @@ Błąd nie został poprawiony (`subbi/Stores/APIClient.swift`, statyczny `encode
 
   Logika aplikacji się nie zmieniła.
 - **Baza backendu:**
-  - Testy E2E korzystały z bazy deweloperskiej `subbi-backend/data/subbi.db`, do której wcześniej zastosowałem oczekujące migracje.
-  - Konta testowe mają adresy `e2e-*@subbi.test` i zostały w bazie, podobnie jak konta `it-*@subbi.test` z poprzedniej wersji testów.
+  - Opisany przebieg testów E2E korzystał z bazy deweloperskiej `subbi-backend/data/subbi.db`, do której wcześniej zastosowałem oczekujące migracje.
+  - Obecnie schemat i skrypt wskazują serwer używany normalnie przez aplikację (`https://subbi-backend.onrender.com`), więc konta testowe powstają w jego bazie.
+  - Każdy test zakłada w niej nowe konto `e2e-<losowy kod>@subbi.test`, które zostaje w bazie, podobnie jak konta `it-*@subbi.test` z poprzedniej wersji testów.
 - **Jak uruchomić testy:**
-  - Testy jednostkowe, wydajnościowe i UI nie potrzebują backendu: `xcodebuild test … -only-testing:subbiTests` albo ⌘U w Xcode.
-  - Testy E2E:
-    1. Uruchom backend poleceniem `npm run dev` w `subbi-backend`.
-    2. Załóż konta przez `POST /auth/register` (adres `e2e-<przebieg>-<nazwa testu małymi literami>@subbi.test`, hasło `haslo-e2e-123`).
-    3. Uruchom testy:
+  - **Wszystko bez E2E:** ⌘U w Xcode albo `xcodebuild test … -only-testing:subbiTests`. Gdy backend nie działa, testy E2E są pomijane z komunikatem „backend nie odpowiada”.
+  - **E2E w Xcode:**
+    1. Kliknij ◇ przy `EndToEndTests`.
 
-    ```sh
-    TEST_RUNNER_SUBBI_E2E_SERVER=http://<IP Maca>:3000 TEST_RUNNER_SUBBI_E2E_RUN=<przebieg> \
-    xcodebuild test -project subbi.xcodeproj -scheme subbi -destination 'id=<UDID>' \
-      -allowProvisioningUpdates -parallel-testing-enabled NO
-    ```
-
-    Bez tych zmiennych testy E2E są pomijane.
+    Adres serwera (`https://subbi-backend.onrender.com`) jest już ustawiony we wspólnym schemacie (Edit Scheme → Test → Arguments), a konta zakładają się same. Uśpiony serwer budzi się przed pierwszym testem (do ~1 min). Lokalny backend wymaga zmiany adresu w schemacie na `http://<nazwa Maca>.local:3000` i uruchomienia `npm run dev`.
+  - **E2E jednym poleceniem:** `tools/e2e.sh`, albo `tools/e2e.sh testE2EAddSubscription` dla jednego testu. Skrypt:
+    - sam znajduje podłączonego iPhone'a;
+    - budzi serwer; przy adresie lokalnym (`SUBBI_E2E_SERVER=http://…:3000 tools/e2e.sh`) sam uruchamia backend i zatrzymuje go po testach;
+    - wypisuje wynik każdego testu.

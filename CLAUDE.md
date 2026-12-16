@@ -36,14 +36,15 @@ The project uses Xcode's file-system-synchronized groups, so new `.swift` files 
 ## Tests
 
 ```sh
-# On the connected iPhone (keep it unlocked). E2E tests need the backend and are skipped without the two variables.
-TEST_RUNNER_SUBBI_E2E_SERVER=http://<mac-ip>:3000 TEST_RUNNER_SUBBI_E2E_RUN=<run> \
+# All tests on the connected iPhone (keep it unlocked); E2E tests are skipped when the backend doesn't respond
 xcodebuild test -project subbi.xcodeproj -scheme subbi -destination 'id=<UDID>' -allowProvisioningUpdates -parallel-testing-enabled NO
+# E2E only: starts the backend if needed, finds the iPhone, stops the backend afterwards
+tools/e2e.sh [testName]
 ```
 
-- **`TestMode`** (`subbiApp.swift`, Debug only) keeps tests away from the user's data: a separate `UserDefaults` suite wiped on launch, no Keychain. `-uiTesting` (and the unit-test host) gives sample data and an offline session (`AuthStore(offlineUser:)`); `-e2eServer <url>` starts on the login screen against that backend.
+- **`TestMode`** (`subbiApp.swift`, Debug only) keeps tests away from the user's data: a separate `UserDefaults` suite wiped on launch, no Keychain. `-uiTesting` (and the unit-test host) gives sample data and an offline session (`AuthStore(offlineUser:)`); `-e2eServer <url>` uses that backend, and with `-e2eAccount <email> <password>` the app registers that account itself via `AuthStore.register`.
 - Stores take injectable `UserDefaults`; `AuthStore` also takes `serverURL` and `usesKeychain`.
-- E2E tests log in to pre-created empty accounts `e2e-<run>-<test name lowercased>@subbi.test` / `haslo-e2e-123` (create them with `POST /auth/register`). Registration can't be automated: `.newPassword` fields drop characters typed by XCUITest.
+- E2E tests read the backend URL from `SUBBI_E2E_SERVER`, set in the shared scheme's Test action (currently the app's normal server, `https://subbi-backend.onrender.com`; a local one works too, e.g. `http://<LocalHostName>.local:3000`). Before the first test they wait up to 90 s for `/health`, because Render puts the free instance to sleep. Each test registers a fresh `e2e-<random>@subbi.test` account through `-e2eAccount`, because the registration form can't be automated (`.newPassword` fields drop characters typed by XCUITest).
 - UI tests use accessibility identifiers (`home.*`, `form.*`, `row.<name>`, `activate`, `login.<field>`, `settings.logout*`); keep them when changing views. Test folders are synchronized groups.
 
 ## Architecture

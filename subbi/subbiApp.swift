@@ -89,7 +89,9 @@ struct subbiApp: App {
 /// Tryb testów (tylko Debug). Dane trafiają do osobnego zestawu `UserDefaults`, czyszczonego przy starcie,
 /// a token nie jest zapisywany w Keychainie – testy na telefonie nie ruszają danych ani sesji użytkownika.
 /// - `-uiTesting`: dane przykładowe i sesja lokalna bez serwera (testy UI),
-/// - `-e2eServer <adres>`: pusty start na ekranie logowania, prawdziwy backend pod podanym adresem (testy E2E),
+/// - `-e2eServer <adres>`: start na ekranie logowania, prawdziwy backend pod podanym adresem (testy E2E);
+///   z `-e2eAccount <e-mail> <hasło>` aplikacja od razu rejestruje to konto przez `AuthStore.register`
+///   (formularza rejestracji nie da się wypełnić automatem – pola `.newPassword` gubią wpisywane znaki),
 /// - aplikacja-gospodarz testów jednostkowych/integracyjnych: jak `-uiTesting`.
 enum TestMode {
     static let suiteName = "com.kamil-kajta.subbi.tests"
@@ -110,7 +112,15 @@ enum TestMode {
         let store = SubscriptionStore(defaults: defaults)
 
         if let e2eServer {
-            return (store, AuthStore(store: store, defaults: defaults, serverURL: e2eServer, usesKeychain: false))
+            let auth = AuthStore(store: store, defaults: defaults, serverURL: e2eServer, usesKeychain: false)
+            if let i = args.firstIndex(of: "-e2eAccount"), args.indices.contains(i + 2) {
+                let (email, password) = (args[i + 1], args[i + 2])
+                Task {
+                    do { try await auth.register(name: "Test E2E", email: email, password: password) }
+                    catch { auth.notice = error.localizedDescription } // widoczne na ekranie logowania
+                }
+            }
+            return (store, auth)
         }
         let user = AuthUser(id: "ui-test", email: "test@example.com", name: "Tester")
         return (store, AuthStore(offlineUser: user, store: store, defaults: defaults))
